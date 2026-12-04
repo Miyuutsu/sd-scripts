@@ -3365,6 +3365,7 @@ class FineTuningDataset(BaseDataset):
         resolution_jitter_resolutions: Optional[List[int]] = None,
         resolution_jitter_batch_sizes: Optional[List[int]] = None,
         resolution_jitter_weights: Optional[List[float]] = None,
+        is_training_dataset: bool = True,
     ) -> None:
         super().__init__(
             resolution,
@@ -3378,6 +3379,9 @@ class FineTuningDataset(BaseDataset):
             resolution_jitter_weights,
         )
 
+        self.is_training_dataset = is_training_dataset
+        self.validation_seed = int(validation_seed) if validation_seed is not None else None
+        self.validation_split = float(validation_split) if validation_split is not None else 0.0
         self.batch_size = batch_size
         self.size = min(self.width, self.height)  # 短いほう
         self.latents_cache = None
@@ -3472,8 +3476,9 @@ class FineTuningDataset(BaseDataset):
             # Enumerate existing npz files
             strategy = LatentsCachingStrategy.get_strategy()
             npz_paths = []
-            for image_dir in image_dirs:
-                npz_paths.extend(glob.glob(os.path.join(image_dir, "*" + strategy.cache_suffix)))
+            if strategy is not None:
+                for image_dir in image_dirs:
+                    npz_paths.extend(glob.glob(os.path.join(image_dir, "*" + strategy.cache_suffix)))
             npz_paths = sorted(npz_paths, key=lambda item: len(os.path.basename(item)), reverse=True)  # longer paths first
 
             # Match image filename longer to shorter because some images share same prefix
@@ -3528,7 +3533,7 @@ class FineTuningDataset(BaseDataset):
                 if caption is None:
                     caption = ""
 
-                image_info = ImageInfo(image_key, subset.num_repeats, caption, False, abs_path, subset.caption_dropout_rate)
+                image_info = ImageInfo(image_key, subset.num_repeats, caption, False, not is_training_dataset, abs_path, subset.caption_dropout_rate)
                 image_info.resize_interpolation = (
                     subset.resize_interpolation if subset.resize_interpolation is not None else self.resize_interpolation
                 )
