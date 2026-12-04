@@ -472,7 +472,13 @@ def main():
     if hasattr(network, "prepare_optimizer_params"):
         trainable_params, _ = network.prepare_optimizer_params(None, unet_lr, args.learning_rate)
     else:
-        trainable_params, _ = network.prepare_optimizer_params_with_multiple_te_lrs(None, unet_lr, args.learning_rate)
+        trainable_params, _ = network.prepare_optimizer_params_with_multiple_te_lrs(
+            None,
+            unet_lr,
+            args.learning_rate,
+            getattr(args, "apply_orthograd", False),
+            getattr(args, "orthograd_targets", []),
+        )
     _, _, optimizer = train_util.get_optimizer(args, trainable_params)
     lr_scheduler = train_util.get_scheduler_fix(args, optimizer, accelerator.num_processes)
 
@@ -501,7 +507,9 @@ def main():
             latent_key = (batch_size, height, width)
             if latent_key not in fixed_ileco_latents:
                 fixed_ileco_latents[latent_key] = get_initial_latents_anima(batch_size, height, width, 1)
-            model_input = fixed_ileco_latents[latent_key].to(accelerator.device, dtype=weight_dtype)
+            model_input = get_initial_latents_anima(batch_size, height, width, 1).to(
+                accelerator.device, dtype=weight_dtype
+            )
 
             original = repeat_prompt_embeds(prompt_cache[pair["original"]], batch_size, accelerator.device, weight_dtype)
             target_prompt = repeat_prompt_embeds(prompt_cache[pair["target"]], batch_size, accelerator.device, weight_dtype)

@@ -2,16 +2,15 @@
 # Original code: NVIDIA CORPORATION & AFFILIATES, licensed under Apache-2.0
 
 import math
-from typing import Any, Optional, Tuple
+from typing import Any
 
 import torch
+import torch.nn.functional as F
 from einops.layers.torch import Rearrange
 from torch import nn
-import torch.nn.functional as F
-
 from torch.utils.checkpoint import checkpoint as torch_checkpoint
 
-from library import custom_offloading_utils, attention
+from library import attention, custom_offloading_utils
 
 
 def to_device(x, device):
@@ -237,7 +236,7 @@ class Attention(nn.Module):
     def __init__(
         self,
         query_dim: int,
-        context_dim: Optional[int] = None,
+        context_dim: int | None = None,
         n_heads: int = 8,
         head_dim: int = 64,
         dropout: float = 0.0,
@@ -288,8 +287,8 @@ class Attention(nn.Module):
     def compute_qkv(
         self,
         x: torch.Tensor,
-        context: Optional[torch.Tensor] = None,
-        rope_cos_sin: Optional[tuple[torch.Tensor, torch.Tensor]] = None,
+        context: torch.Tensor | None = None,
+        rope_cos_sin: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> tuple:
         q = self.q_proj(x)
         context = x if context is None else context
@@ -311,8 +310,8 @@ class Attention(nn.Module):
         self,
         x: torch.Tensor,
         attn_params: attention.AttentionParams,
-        context: Optional[torch.Tensor] = None,
-        rope_cos_sin: Optional[tuple[torch.Tensor, torch.Tensor]] = None,
+        context: torch.Tensor | None = None,
+        rope_cos_sin: tuple[torch.Tensor, torch.Tensor] | None = None,
     ) -> torch.Tensor:
         q, k, v = self.compute_qkv(x, context, rope_cos_sin=rope_cos_sin)
         if q.dtype != v.dtype:
@@ -337,12 +336,12 @@ class VideoPositionEmb(nn.Module):
     def seq_dim(self) -> int:
         return 1
 
-    def forward(self, x_B_T_H_W_C: torch.Tensor, fps: Optional[torch.Tensor]) -> torch.Tensor:
+    def forward(self, x_B_T_H_W_C: torch.Tensor, fps: torch.Tensor | None) -> torch.Tensor:
         B_T_H_W_C = x_B_T_H_W_C.shape
         embeddings = self.generate_embeddings(B_T_H_W_C, fps=fps)
         return embeddings
 
-    def generate_embeddings(self, B_T_H_W_C: torch.Size, fps: Optional[torch.Tensor]) -> Any:
+    def generate_embeddings(self, B_T_H_W_C: torch.Size, fps: torch.Tensor | None) -> Any:
         raise NotImplementedError
 
 
@@ -403,17 +402,17 @@ class VideoRopePosition3DEmb(VideoPositionEmb):
         self.dim_spatial_range = torch.arange(0, dim_h, 2)[: (dim_h // 2)].float().to(self.dim_spatial_range.device) / dim_h
         self.dim_temporal_range = torch.arange(0, dim_t, 2)[: (dim_t // 2)].float().to(self.dim_spatial_range.device) / dim_t
 
-    def _cache_key(self, T: int, H: int, W: int, fps: Optional[torch.Tensor]) -> tuple:
+    def _cache_key(self, T: int, H: int, W: int, fps: torch.Tensor | None) -> tuple:
         fps_val = None if fps is None else fps[:1].item()
         return (T, H, W, fps_val)
 
     def generate_embeddings(
         self,
         B_T_H_W_C: torch.Size,
-        fps: Optional[torch.Tensor] = None,
-        h_ntk_factor: Optional[float] = None,
-        w_ntk_factor: Optional[float] = None,
-        t_ntk_factor: Optional[float] = None,
+        fps: torch.Tensor | None = None,
+        h_ntk_factor: float | None = None,
+        w_ntk_factor: float | None = None,
+        t_ntk_factor: float | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         B, T, H, W, _ = B_T_H_W_C
 
@@ -518,7 +517,7 @@ class LearnablePosEmbAxis(VideoPositionEmb):
         torch.nn.init.trunc_normal_(self.pos_emb_w, std=std, a=-3 * std, b=3 * std)
         torch.nn.init.trunc_normal_(self.pos_emb_t, std=std, a=-3 * std, b=3 * std)
 
-    def generate_embeddings(self, B_T_H_W_C: torch.Size, fps: Optional[torch.Tensor]) -> torch.Tensor:
+    def generate_embeddings(self, B_T_H_W_C: torch.Size, fps: torch.Tensor | None) -> torch.Tensor:
         B, T, H, W, _ = B_T_H_W_C
         if self.interpolation == "crop":
             emb_h_H = self.pos_emb_h[:H]
@@ -587,7 +586,7 @@ class TimestepEmbedding(nn.Module):
         std = 1.0 / math.sqrt(self.out_dim)
         torch.nn.init.trunc_normal_(self.linear_2.weight, std=std, a=-3 * std, b=3 * std)
 
-    def forward(self, sample: torch.Tensor) -> Tuple[torch.Tensor, Optional[torch.Tensor]]:
+    def forward(self, sample: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor | None]:
         emb = self.linear_1(sample)
         emb = self.activation(emb)
         emb = self.linear_2(emb)
@@ -692,7 +691,7 @@ class FinalLayer(nn.Module):
         self,
         x_B_T_H_W_D: torch.Tensor,
         emb_B_T_D: torch.Tensor,
-        adaln_lora_B_T_3D: Optional[torch.Tensor] = None,
+        adaln_lora_B_T_3D: torch.Tensor | None = None,
         use_fp32: bool = False,
     ):
         # Compute AdaLN modulation parameters (in float32 when fp16 to avoid overflow in Linear layers)
@@ -819,9 +818,9 @@ class Block(nn.Module):
         crossattn_emb: torch.Tensor,
         attn_params: attention.AttentionParams,
         use_fp32: bool = False,
-        rope_cos_sin: Optional[tuple[torch.Tensor, torch.Tensor]] = None,
-        adaln_lora_B_T_3D: Optional[torch.Tensor] = None,
-        extra_per_block_pos_emb: Optional[torch.Tensor] = None,
+        rope_cos_sin: tuple[torch.Tensor, torch.Tensor] | None = None,
+        adaln_lora_B_T_3D: torch.Tensor | None = None,
+        extra_per_block_pos_emb: torch.Tensor | None = None,
     ) -> torch.Tensor:
         if use_fp32:
             # Cast to float32 for better numerical stability in residual connections. Each module will cast back to float16 by enclosing autocast context.
@@ -904,9 +903,9 @@ class Block(nn.Module):
         crossattn_emb: torch.Tensor,
         attn_params: attention.AttentionParams,
         use_fp32: bool = False,
-        rope_cos_sin: Optional[tuple[torch.Tensor, torch.Tensor]] = None,
-        adaln_lora_B_T_3D: Optional[torch.Tensor] = None,
-        extra_per_block_pos_emb: Optional[torch.Tensor] = None,
+        rope_cos_sin: tuple[torch.Tensor, torch.Tensor] | None = None,
+        adaln_lora_B_T_3D: torch.Tensor | None = None,
+        extra_per_block_pos_emb: torch.Tensor | None = None,
     ) -> torch.Tensor:
         if torch.is_grad_enabled() and self.training and self.gradient_checkpointing:
             if self.unsloth_offload_checkpointing:
@@ -1047,7 +1046,7 @@ class Anima(nn.Module):
 
         # Block swap support
         self.blocks_to_swap = None
-        self.offloader: Optional[custom_offloading_utils.ModelOffloader] = None
+        self.offloader: custom_offloading_utils.ModelOffloader | None = None
 
         self.build_patch_embed()
         self.build_pos_embed()
@@ -1161,9 +1160,9 @@ class Anima(nn.Module):
     def prepare_embedded_sequence(
         self,
         x_B_C_T_H_W: torch.Tensor,
-        fps: Optional[torch.Tensor] = None,
-        padding_mask: Optional[torch.Tensor] = None,
-    ) -> Tuple[torch.Tensor, Optional[torch.Tensor], Optional[torch.Tensor]]:
+        fps: torch.Tensor | None = None,
+        padding_mask: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
         if self.concat_padding_mask:
             if padding_mask is None:
                 raise ValueError("padding_mask must be provided when concat_padding_mask is True")
@@ -1231,30 +1230,30 @@ class Anima(nn.Module):
             return
         self.offloader.set_forward_only(True)
         self.prepare_block_swap_before_forward()
-        print(f"Anima: Block swap set to forward only.")
+        print("Anima: Block swap set to forward only.")
 
     def switch_block_swap_for_training(self):
         if self.blocks_to_swap is None or self.blocks_to_swap == 0:
             return
         self.offloader.set_forward_only(False)
         self.prepare_block_swap_before_forward()
-        print(f"Anima: Block swap set to forward and backward.")
+        print("Anima: Block swap set to forward and backward.")
 
     def prepare_block_swap_before_forward(self, free_cache: bool = True):
         if self.blocks_to_swap is None or self.blocks_to_swap == 0:
             return
-        self.offloader.prepare_block_devices_before_forward(self.blocks, free_cache=free_cache)
+        self.offloader.prepare_block_devices_before_forward(self.blocks)
 
     def forward_mini_train_dit(
         self,
         x_B_C_T_H_W: torch.Tensor,
         timesteps_B_T: torch.Tensor,
         crossattn_emb: torch.Tensor,
-        fps: Optional[torch.Tensor] = None,
-        padding_mask: Optional[torch.Tensor] = None,
-        source_attention_mask: Optional[torch.Tensor] = None,
-        t5_input_ids: Optional[torch.Tensor] = None,
-        t5_attn_mask: Optional[torch.Tensor] = None,
+        fps: torch.Tensor | None = None,
+        padding_mask: torch.Tensor | None = None,
+        source_attention_mask: torch.Tensor | None = None,
+        t5_input_ids: torch.Tensor | None = None,
+        t5_attn_mask: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """
         Args:
@@ -1326,12 +1325,12 @@ class Anima(nn.Module):
         self,
         x: torch.Tensor,
         timesteps: torch.Tensor,
-        context: Optional[torch.Tensor] = None,
-        fps: Optional[torch.Tensor] = None,
-        padding_mask: Optional[torch.Tensor] = None,
-        target_input_ids: Optional[torch.Tensor] = None,
-        target_attention_mask: Optional[torch.Tensor] = None,
-        source_attention_mask: Optional[torch.Tensor] = None,
+        context: torch.Tensor | None = None,
+        fps: torch.Tensor | None = None,
+        padding_mask: torch.Tensor | None = None,
+        target_input_ids: torch.Tensor | None = None,
+        target_attention_mask: torch.Tensor | None = None,
+        source_attention_mask: torch.Tensor | None = None,
         **kwargs,
     ) -> torch.Tensor:
         context = self._preprocess_text_embeds(context, target_input_ids, target_attention_mask, source_attention_mask)
