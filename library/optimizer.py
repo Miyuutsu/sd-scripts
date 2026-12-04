@@ -472,7 +472,57 @@ def get_dummy_scheduler(optimizer: Optimizer) -> Any:
 # Add some checking and features to the original function.
 
 
+class ZeroLRWarmupScheduler(torch.optim.lr_scheduler._LRScheduler):
+    def __init__(self, optimizer: Optimizer, inner_scheduler, warmup_steps: int, last_epoch: int = -1):
+        self.inner_scheduler = inner_scheduler
+        self.warmup_steps = warmup_steps
+        self._initializing = True
+        super().__init__(optimizer, last_epoch=last_epoch)
+        self._initializing = False
+        self._step_count = 0
+        if self.warmup_steps > 0:
+            for group in self.optimizer.param_groups:
+                group["lr"] = 0.0
+            self._last_lr = [0.0 for _ in self.optimizer.param_groups]
+
+    def get_lr(self):
+        if self.warmup_steps > 0 and self._step_count <= self.warmup_steps:
+            return [0.0 for _ in self.optimizer.param_groups]
+        return self.inner_scheduler.get_last_lr()
+
+    def step(self, epoch=None):
+        if not getattr(self, "_initializing", False):
+            self.inner_scheduler.step(epoch)
+        super().step(epoch)
+
+    def get_last_lr(self):
+        return self._last_lr
+
+
 def get_scheduler_fix(args, optimizer: Optimizer, num_processes: int):
+    scheduler = _get_scheduler_fix(args, optimizer, num_processes)
+    if not getattr(args, "zero_lr_warmup", False) or is_schedulefree_optimizer(optimizer, args):
+        return scheduler
+
+    num_training_steps = args.max_train_steps * num_processes
+    warmup_steps = (
+        int(args.lr_warmup_steps * num_training_steps)
+        if isinstance(args.lr_warmup_steps, float)
+        else (args.lr_warmup_steps or 0)
+    )
+    if args.lr_scheduler_type and args.lr_scheduler_args:
+        for arg in args.lr_scheduler_args:
+            key, value = arg.split("=", 1)
+            if key in ("warmup_steps", "num_warmup_steps"):
+                warmup_steps = int(ast.literal_eval(value))
+
+    if warmup_steps > 0:
+        logger.info(f"zero_lr_warmup enabled: LR will be 0 for the first {warmup_steps} steps")
+        return ZeroLRWarmupScheduler(optimizer, scheduler, warmup_steps=warmup_steps)
+    return scheduler
+
+
+def _get_scheduler_fix(args, optimizer: Optimizer, num_processes: int):
     """
     Unified API to get any scheduler from its name.
     """

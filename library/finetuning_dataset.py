@@ -91,6 +91,7 @@ class FineTuningDataset(BaseDataset):
         validation_split: float,
         resize_interpolation: Optional[str],
         skip_image_resolution: Optional[Tuple[int, int]] = None,
+        is_training_dataset: bool = True,
     ) -> None:
         super().__init__(
             resolution,
@@ -101,6 +102,7 @@ class FineTuningDataset(BaseDataset):
             skip_image_resolution,
         )
 
+        self.is_training_dataset = is_training_dataset
         self.batch_size = batch_size
         self.size = min(self.width, self.height)  # 短いほう
         self.latents_cache = None

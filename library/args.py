@@ -138,6 +138,11 @@ def add_optimizer_arguments(parser: argparse.ArgumentParser):
         " / 学習率のスケジューラをウォームアップするステップ数（デフォルト0）、または学習ステップの比率（1未満のfloat値の場合）",
     )
     parser.add_argument(
+        "--zero_lr_warmup",
+        action="store_true",
+        help="When enabled, learning rate is set to zero during warmup steps instead of gradually increasing",
+    )
+    parser.add_argument(
         "--lr_decay_steps",
         type=int_or_float,
         default=0,
