@@ -123,6 +123,7 @@ class DreamBoothDatasetParams(BaseDatasetParams):
     max_bucket_reso: int = 1024
     bucket_reso_steps: int = 64
     bucket_no_upscale: bool = False
+    multires_training: bool = False
     prior_loss_weight: float = 1.0
 
 @dataclass
@@ -133,6 +134,7 @@ class FineTuningDatasetParams(BaseDatasetParams):
     max_bucket_reso: int = 1024
     bucket_reso_steps: int = 64
     bucket_no_upscale: bool = False
+    multires_training: bool = False
 
 
 @dataclass
@@ -143,6 +145,7 @@ class ControlNetDatasetParams(BaseDatasetParams):
     max_bucket_reso: int = 1024
     bucket_reso_steps: int = 64
     bucket_no_upscale: bool = False
+    multires_training: bool = False
 
 
 @dataclass
@@ -243,6 +246,7 @@ class ConfigSanitizer:
     DATASET_ASCENDABLE_SCHEMA = {
         "batch_size": int,
         "bucket_no_upscale": bool,
+        "multires_training": bool,
         "bucket_reso_steps": int,
         "enable_bucket": bool,
         "max_bucket_reso": int,
@@ -550,6 +554,7 @@ def generate_dataset_group_by_blueprint(dataset_group_blueprint: DatasetGroupBlu
                   max_bucket_reso: {dataset.max_bucket_reso}
                   bucket_reso_steps: {dataset.bucket_reso_steps}
                   bucket_no_upscale: {dataset.bucket_no_upscale}
+                  multires_training: {dataset.multires_training}
                 \n"""), "  ")
             else:
                 info += "\n"

@@ -1133,6 +1133,11 @@ def add_dataset_arguments(
         help="make bucket for each image without upscaling / 画像を拡大せずbucketを作成します",
     )
     parser.add_argument(
+        "--multires_training",
+        action="store_true",
+        help="enable multi-resolution bucket training (generate buckets at multiple scales per aspect ratio)",
+    )
+    parser.add_argument(
         "--resize_interpolation",
         type=str,
         default=None,

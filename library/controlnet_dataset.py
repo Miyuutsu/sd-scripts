@@ -44,6 +44,7 @@ class ControlNetDataset(BaseDataset):
         validation_seed: Optional[int],
         resize_interpolation: Optional[str] = None,
         skip_image_resolution: Optional[Tuple[int, int]] = None,
+        multires_training: bool = False,
     ) -> None:
         super().__init__(
             resolution,
@@ -108,6 +109,7 @@ class ControlNetDataset(BaseDataset):
             validation_seed,
             resize_interpolation,
             skip_image_resolution,
+            multires_training=multires_training,
         )
 
         # config_util等から参照される値をいれておく（若干微妙なのでなんとかしたい）

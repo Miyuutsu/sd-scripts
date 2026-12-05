@@ -92,6 +92,7 @@ class FineTuningDataset(BaseDataset):
         resize_interpolation: Optional[str],
         skip_image_resolution: Optional[Tuple[int, int]] = None,
         is_training_dataset: bool = True,
+        multires_training: bool = False,
     ) -> None:
         super().__init__(
             resolution,
@@ -116,11 +117,13 @@ class FineTuningDataset(BaseDataset):
             self.max_bucket_reso = max_bucket_reso
             self.bucket_reso_steps = bucket_reso_steps
             self.bucket_no_upscale = bucket_no_upscale
+            self.multires_training = multires_training
         else:
             self.min_bucket_reso = None
             self.max_bucket_reso = None
             self.bucket_reso_steps = None  # この情報は使われない
             self.bucket_no_upscale = False
+            self.multires_training = False
 
         self.num_train_images = 0
         self.num_reg_images = 0
